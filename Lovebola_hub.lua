@@ -1,5 +1,5 @@
--- LOVE HUB • PC • Bola Assist (age só no mergulho)
--- Abrir/fechar: SHIFT DIREITO (RightShift). Tecla do Assist: J (dá para alterar). Sem botões na tela.
+-- LOVE HUB • PC + Celular • Bola Assist (age só no mergulho)
+-- PC: SHIFT DIREITO abre/fecha, J liga o assist. Celular: botões flutuantes LOVE (abre/fecha) e BOLA (liga/desliga).
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -28,6 +28,11 @@ local TEXT = Color3.fromRGB(235, 235, 240)
 local MUTED = Color3.fromRGB(150, 150, 160)
 local GREEN = Color3.fromRGB(34, 214, 100)
 local YELLOW = Color3.fromRGB(240, 200, 90)
+
+-- Plataforma: celular = sem teclado, só toque
+local IsMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local ROWH = IsMobile and 38 or 30 -- altura dos botões/linhas
+local TOGH = IsMobile and 42 or 32 -- altura dos interruptores
 
 local Alive = true
 local Connections = {}
@@ -63,6 +68,7 @@ local function Cleanup()
 	Alive = false
 	State.Ball = false
 	pcall(function() RunService:UnbindFromRenderStep("LOVE_HUB_CAM") end)
+	Env.LOVE_HUB_DIVE_CB = nil
 	for _, C in ipairs(Connections) do pcall(function() C:Disconnect() end) end
 	table.clear(Connections)
 	pcall(function() Gui:Destroy() end)
@@ -80,7 +86,11 @@ do
 	local function Fit()
 		local Cam = workspace.CurrentCamera
 		local V = Cam and Cam.ViewportSize or Vector2.new(800, 600)
-		Main.Size = UDim2.fromOffset(math.max(260, math.min(495, V.X - 24)), math.max(260, math.min(385, V.Y - 48)))
+		if IsMobile then
+			Main.Size = UDim2.fromOffset(math.max(240, math.min(440, V.X - 90)), math.max(200, math.min(330, V.Y - 30)))
+		else
+			Main.Size = UDim2.fromOffset(math.max(260, math.min(495, V.X - 24)), math.max(260, math.min(385, V.Y - 48)))
+		end
 	end
 	Fit()
 	if workspace.CurrentCamera then
@@ -100,7 +110,7 @@ do
 	})
 	New("TextLabel", {
 		Parent = Header, Position = UDim2.fromOffset(16, 34), Size = UDim2.new(1, -32, 0, 16),
-		BackgroundTransparency = 1, Text = "Bola Assist (mergulho)   |   SHIFT DIREITO abre/fecha",
+		BackgroundTransparency = 1, Text = IsMobile and "Bola Assist (mergulho)   |   botão LOVE abre/fecha" or "Bola Assist (mergulho)   |   SHIFT DIREITO abre/fecha",
 		Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = MUTED,
 		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 	})
@@ -110,18 +120,18 @@ end
 do
 	local Dragging, Start, Origin = false, nil, nil
 	Track(Header.InputBegan:Connect(function(I)
-		if I.UserInputType == Enum.UserInputType.MouseButton1 then
+		if I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch then
 			Dragging, Start, Origin = true, I.Position, Main.Position
 		end
 	end))
 	Track(UserInputService.InputChanged:Connect(function(I)
-		if Dragging and I.UserInputType == Enum.UserInputType.MouseMovement then
+		if Dragging and (I.UserInputType == Enum.UserInputType.MouseMovement or I.UserInputType == Enum.UserInputType.Touch) then
 			local D = I.Position - Start
 			Main.Position = UDim2.new(Origin.X.Scale, Origin.X.Offset + D.X, Origin.Y.Scale, Origin.Y.Offset + D.Y)
 		end
 	end))
 	Track(UserInputService.InputEnded:Connect(function(I)
-		if I.UserInputType == Enum.UserInputType.MouseButton1 then Dragging = false end
+		if I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch then Dragging = false end
 	end))
 end
 
@@ -139,6 +149,12 @@ local PagesHolder = New("Frame", {
 	Parent = Content, Position = UDim2.new(0, 128, 0, 0), Size = UDim2.new(1, -128, 1, 0),
 	BackgroundTransparency = 1, ClipsDescendants = true,
 })
+
+if IsMobile then
+	Sidebar.Visible = false
+	PagesHolder.Position = UDim2.new(0, 0, 0, 0)
+	PagesHolder.Size = UDim2.new(1, 0, 1, 0)
+end
 
 local Pages, Tabs = {}, {}
 local function CreatePage(Name)
@@ -201,7 +217,7 @@ end
 
 local function Toggle(Parent, Text, Order, Callback)
 	local B = New("TextButton", {
-		Parent = Parent, LayoutOrder = Order, Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = ROW,
+		Parent = Parent, LayoutOrder = Order, Size = UDim2.new(1, 0, 0, TOGH), BackgroundColor3 = ROW,
 		BorderSizePixel = 0, AutoButtonColor = false, Text = "",
 	})
 	Round(B, 8)
@@ -235,7 +251,7 @@ end
 
 local function Btn(Parent, Text, Order)
 	local B = New("TextButton", {
-		Parent = Parent, LayoutOrder = Order, Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = ROW,
+		Parent = Parent, LayoutOrder = Order, Size = UDim2.new(1, 0, 0, ROWH), BackgroundColor3 = ROW,
 		BorderSizePixel = 0, AutoButtonColor = false, Text = Text, Font = Enum.Font.GothamBold,
 		TextSize = 11, TextColor3 = TEXT, TextWrapped = true,
 	})
@@ -270,9 +286,16 @@ do
 	local ChoosingKey = nil -- "assist" | "dive" | nil
 	local KEY_WINDOW = 1.0 -- tempo (s) entre apertar o mergulho e o jogo criar o impulso (considera o ping)
 
-	local Top = Card(Page, "ATIVAR",
+	local UpdateFloat
+	local Top, TopDesc = Card(Page, "ATIVAR",
 		"Só age quando você MERGULHA (tecla E): a câmera e o personagem passam a seguir para onde a bola vai estar. Fora do mergulho não mexe em nada. Também liga/desliga pela tecla escolhida.", 1)
-	local BallTog = Toggle(Top, "BOLA ASSIST", 3, function(On) State.Ball = On end)
+	local BallTog = Toggle(Top, "BOLA ASSIST", 3, function(On)
+		State.Ball = On
+		if UpdateFloat then UpdateFloat() end
+	end)
+	if IsMobile then
+		TopDesc.Text = "Só age quando você MERGULHA: a câmera e o personagem passam a seguir para onde a bola vai estar. Fora do mergulho não mexe em nada. Use o botão BOLA na tela para ligar/desligar rápido."
+	end
 
 	local InfoC, Info = Card(Page, "ESTADO", "● Desligado", 2)
 	Info.Font = Enum.Font.GothamBold
@@ -289,7 +312,7 @@ do
 	PredTog.Set(true, true)
 
 	Caption(OptC, "FORÇA DO MERGULHO", 4)
-	local FRow = New("Frame", {Parent = OptC, LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1})
+	local FRow = New("Frame", {Parent = OptC, LayoutOrder = 5, Size = UDim2.new(1, 0, 0, ROWH), BackgroundTransparency = 1})
 	New("UIListLayout", {Parent = FRow, FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder})
 	local FBtns = {}
 	for I, Item in ipairs(FORCE) do
@@ -304,7 +327,7 @@ do
 	end
 
 	Caption(OptC, "SUAVIDADE DA CÂMERA", 6)
-	local SmRow = New("Frame", {Parent = OptC, LayoutOrder = 7, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1})
+	local SmRow = New("Frame", {Parent = OptC, LayoutOrder = 7, Size = UDim2.new(1, 0, 0, ROWH), BackgroundTransparency = 1})
 	New("UIListLayout", {Parent = SmRow, FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder})
 	local SmBtns = {}
 	for I, Item in ipairs(SMOOTH) do
@@ -319,7 +342,7 @@ do
 	end
 
 	Caption(OptC, "ALCANCE", 8)
-	local RangeRow = New("Frame", {Parent = OptC, LayoutOrder = 9, Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1})
+	local RangeRow = New("Frame", {Parent = OptC, LayoutOrder = 9, Size = UDim2.new(1, 0, 0, ROWH), BackgroundTransparency = 1})
 	New("UIListLayout", {Parent = RangeRow, FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder})
 	local RangeBtns = {}
 	for I, R in ipairs({100, 200, 400, 800}) do
@@ -335,7 +358,7 @@ do
 
 	Caption(OptC, "MARCADOR DE QUEDA (opcional: caminho)", 12)
 	local MarkBox = New("TextBox", {
-		Parent = OptC, LayoutOrder = 13, Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = ROW, BorderSizePixel = 0,
+		Parent = OptC, LayoutOrder = 13, Size = UDim2.new(1, 0, 0, ROWH), BackgroundColor3 = ROW, BorderSizePixel = 0,
 		PlaceholderText = "workspace.Effects.nome  (vazio = automático)", PlaceholderColor3 = Color3.fromRGB(120, 120, 130),
 		Text = "", TextColor3 = TEXT, Font = Enum.Font.Gotham, TextSize = 11, ClearTextOnFocus = false,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -345,6 +368,10 @@ do
 	local ScanBtn = Btn(OptC, "LISTAR O QUE TEM EM workspace.Effects", 14)
 	local AssistKeyBtn = Btn(OptC, "TECLA ASSIST • " .. AssistKey.Name .. " (CLIQUE PARA ALTERAR)", 10)
 	local DiveKeyBtn = Btn(OptC, "TECLA MERGULHO • " .. DiveKey.Name .. " (CLIQUE PARA ALTERAR)", 11)
+	if IsMobile then
+		AssistKeyBtn.Visible = false
+		DiveKeyBtn.Visible = false
+	end
 	AssistKeyBtn.Activated:Connect(function()
 		ChoosingKey = "assist"
 		AssistKeyBtn.Text = "PRESSIONE UMA TECLA..."
@@ -355,6 +382,9 @@ do
 	end)
 
 	local LastDiveKey = -math.huge
+	-- no celular não há tecla: a janela fica sempre aberta (o hook do divemovement é o método principal)
+	local function InWindow(Now) return IsMobile or (Now - LastDiveKey <= KEY_WINDOW) end
+	local ScanAt = 0
 	-- Abrir/fechar com RightShift + tecla do Assist; registra o aperto da tecla de mergulho
 	Track(UserInputService.InputBegan:Connect(function(Input, Processed)
 		if Input.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -432,6 +462,19 @@ do
 	local MarkerPath = "" -- opcional: caminho do marcador, ex.: workspace.Effects.landing
 	local MarkerName = "nenhum (usando a bola)"
 	local MarkerCache, MarkerAt = nil, 0
+	local MarkerNames, SceneText = {}, "GachaScene: não lida"
+	pcall(function()
+		local Sc = game:GetService("ReplicatedStorage").shared.GachaScene:GetChildren()[2]
+		local Parts = {}
+		for _, N in ipairs({12, 5}) do
+			local I = Sc and Sc:GetChildren()[N]
+			if I then
+				MarkerNames[I.Name:lower()] = true
+				table.insert(Parts, "[" .. N .. "]=" .. I.Name .. " (" .. I.ClassName .. ")")
+			end
+		end
+		SceneText = "GachaScene: " .. (#Parts > 0 and table.concat(Parts, ", ") or "itens 12 e 5 não existem")
+	end)
 	local MARK_WORDS = {"land", "mark", "target", "indicator", "predict", "spot", "drop", "impact", "shadow", "esp", "aim", "ring"}
 
 	local function ResolvePath(Path)
@@ -478,6 +521,15 @@ do
 		if not Found and MarkerPath == "" then
 			local Fx = workspace:FindFirstChild("Effects")
 			if Fx then
+				-- 1º: clones dos itens da GachaScene (pelo nome)
+				for _, D in ipairs(Fx:GetDescendants()) do
+					if D.Name:lower() ~= BallName:lower() and MarkerNames[D.Name:lower()]
+						and (D:IsA("BasePart") or D:IsA("Attachment") or D:IsA("Model")) then
+						Found = D break
+					end
+				end
+			end
+			if not Found and Fx then
 				for _, D in ipairs(Fx:GetDescendants()) do
 					if D.Name:lower() ~= BallName:lower() and (D:IsA("BasePart") or D:IsA("Attachment") or D:IsA("Model")) then
 						local N = D.Name:lower()
@@ -560,7 +612,7 @@ do
 
 	local function OnAdded(I)
 		if not Alive or not State.Ball then return end
-		if os.clock() - LastDiveKey > KEY_WINDOW then return end
+		if not InWindow(os.clock()) then return end
 		if not (I:IsA("BodyVelocity") or I:IsA("LinearVelocity") or I:IsA("VectorForce")
 			or I:IsA("AlignPosition") or I:IsA("BodyPosition") or I:IsA("BodyForce")) then return end
 		local Mine = IsMine(I.Parent)
@@ -575,6 +627,44 @@ do
 		end)
 	end
 	Track(workspace.DescendantAdded:Connect(OnAdded))
+
+	-- ---- Hook no divemovement do jogo: pega o impulso exato do mergulho, sem depender da tecla ----
+	local HookText = "hook: não tentado"
+	Env.LOVE_HUB_DIVE_CB = function(P)
+		if not Alive or not State.Ball then return end
+		local Rig = type(P) == "table" and P.rig
+		local Root = Rig and Rig.PrimaryPart
+		if not Root or not IsMine(Root) then return end
+		local Found
+		for _, I in ipairs(Root:GetChildren()) do
+			if I:IsA("BodyVelocity") and MoverInfo(I) ~= nil then Found = I end
+		end
+		if not Found then return end
+		local Mover = Found
+		Dive = {Mover = Mover, Root = Root, Speed = (type(P.speed) == "number" and P.speed) or 60}
+		ModeText = "hook divemovement (BodyVelocity)"
+		Mover.Destroying:Connect(function()
+			if Dive and Dive.Mover == Mover then Dive = nil end
+		end)
+	end
+	do
+		local Ok, Err = pcall(function()
+			local Fn = require(game:GetService("ReplicatedStorage").shared.cast.divemovement)
+			if typeof(Fn) ~= "function" then error("divemovement não retorna função") end
+			if typeof(hookfunction) ~= "function" then error("executor sem hookfunction") end
+			if not Env.LOVE_HUB_DIVE_HOOKED then
+				Env.LOVE_HUB_DIVE_HOOKED = true
+				local Old
+				Old = hookfunction(Fn, function(P, ...)
+					local R = table.pack(Old(P, ...))
+					local CB = Env.LOVE_HUB_DIVE_CB
+					if CB then pcall(CB, P) end
+					return table.unpack(R, 1, R.n)
+				end)
+			end
+		end)
+		HookText = Ok and "hook: ativo" or ("hook: falhou (" .. tostring(Err) .. ")")
+	end
 
 	local MaxY = math.sin(math.rad(55))
 	local CosP = math.sqrt(1 - MaxY * MaxY)
@@ -604,7 +694,8 @@ do
 		local Now = os.clock()
 
 		-- varredura: procura o impulso de mergulho já existente no corpo (o jogo pode criá-lo antes do hub ver a tecla)
-		if not Dive and Now - LastDiveKey <= KEY_WINDOW then
+		if not Dive and InWindow(Now) and Now - ScanAt > 0.15 and (not IsMobile or HookText ~= "hook: ativo") then
+			ScanAt = Now
 			local R = GetBodyRoot()
 			if R then
 				local Holder = (R.Parent and R.Parent ~= workspace) and R.Parent or R
@@ -623,7 +714,7 @@ do
 		end
 
 		-- plano B: sem impulso detectado, mas a velocidade subiu logo depois da tecla = mergulho
-		if not Dive and Now - LastDiveKey <= KEY_WINDOW then
+		if not Dive and InWindow(Now) and (not IsMobile or HookText ~= "hook: ativo") then
 			local R = GetBodyRoot()
 			if R and Vector3.new(R.AssemblyLinearVelocity.X, 0, R.AssemblyLinearVelocity.Z).Magnitude >= 40 then
 				Dive = {Root = R, Speed = 60, Until = Now + 0.6}
@@ -633,7 +724,7 @@ do
 
 		if not DiveAlive() then
 			Dive = nil
-			Status = (Now - LastDiveKey > KEY_WINDOW and Now - LastDiveKey < KEY_WINDOW + 1.5) and "nodive" or "idle"
+			Status = (not IsMobile and Now - LastDiveKey > KEY_WINDOW and Now - LastDiveKey < KEY_WINDOW + 1.5) and "nodive" or "idle"
 			return
 		end
 		if not BallPos then Status = "noball" return end
@@ -695,6 +786,51 @@ do
 		end)
 	end)
 
+	-- ---- Botões flutuantes (só celular): abrir/fechar o hub e ligar/desligar o assist ----
+	if IsMobile then
+		local function Floating(Text, Pos, OnTap)
+			local B = New("TextButton", {
+				Parent = Gui, Size = UDim2.fromOffset(54, 54), Position = Pos, BackgroundColor3 = CARD,
+				BorderSizePixel = 0, AutoButtonColor = false, Text = Text, Font = Enum.Font.GothamBold,
+				TextSize = 11, TextWrapped = true, TextColor3 = TEXT, ZIndex = 60,
+			})
+			Round(B, 27)
+			local Stroke = New("UIStroke", {Parent = B, Color = GRAPHITE_L, Thickness = 1.5})
+			local Down, Start, Orig, Moved = false, nil, nil, false
+			Track(B.InputBegan:Connect(function(I)
+				if I.UserInputType == Enum.UserInputType.Touch or I.UserInputType == Enum.UserInputType.MouseButton1 then
+					Down, Moved, Start, Orig = true, false, I.Position, B.Position
+				end
+			end))
+			Track(UserInputService.InputChanged:Connect(function(I)
+				if Down and (I.UserInputType == Enum.UserInputType.Touch or I.UserInputType == Enum.UserInputType.MouseMovement) then
+					local D = I.Position - Start
+					if D.Magnitude > 8 then Moved = true end
+					if Moved then
+						B.Position = UDim2.new(Orig.X.Scale, Orig.X.Offset + D.X, Orig.Y.Scale, Orig.Y.Offset + D.Y)
+					end
+				end
+			end))
+			Track(UserInputService.InputEnded:Connect(function(I)
+				if Down and (I.UserInputType == Enum.UserInputType.Touch or I.UserInputType == Enum.UserInputType.MouseButton1) then
+					Down = false
+					if not Moved then OnTap() end
+				end
+			end))
+			return B, Stroke
+		end
+
+		Floating("LOVE", UDim2.new(0, 10, 0.3, 0), function() Main.Visible = not Main.Visible end)
+		local AssistB, AssistStroke = Floating("BOLA\nOFF", UDim2.new(0, 10, 0.3, 64), function()
+			BallTog.Set(not BallTog.Get())
+		end)
+		UpdateFloat = function()
+			AssistB.Text = State.Ball and "BOLA\nON" or "BOLA\nOFF"
+			AssistStroke.Color = State.Ball and GREEN or GRAPHITE_L
+		end
+		UpdateFloat()
+	end
+
 	-- status
 	local Acc = 0
 	Track(RunService.Heartbeat:Connect(function(Dt)
@@ -717,10 +853,10 @@ do
 			Info.Text = "● Ligado • " .. DiveKey.Name .. " apertado mas nenhum mergulho detectado"
 			Info.TextColor3 = YELLOW
 		else
-			Info.Text = "● Ligado • aguardando mergulho (" .. DiveKey.Name .. ")"
+			Info.Text = "● Ligado • aguardando mergulho" .. (IsMobile and "" or (" (" .. DiveKey.Name .. ")"))
 			Info.TextColor3 = GREEN
 		end
-		Diag.Text = "Último impulso visto: " .. SeenText .. "\nModo: " .. ModeText .. "\nAlvo: " .. MarkerName
+		Diag.Text = "Último impulso visto: " .. SeenText .. "\n" .. HookText .. "\n" .. SceneText .. "\nModo: " .. ModeText .. "\nAlvo: " .. MarkerName
 	end))
 end
 
