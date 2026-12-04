@@ -365,7 +365,15 @@ do
 	})
 	Round(MarkBox, 8)
 	New("UIPadding", {Parent = MarkBox, PaddingLeft = UDim.new(0, 10)})
-	local ScanBtn = Btn(OptC, "LISTAR O QUE TEM EM workspace.Effects", 14)
+	local ScanBtn = Btn(OptC, "ANALISAR WORKSPACE + EFFECTS", 14)
+	local ScanOutput = New("TextLabel", {
+		Parent = OptC, LayoutOrder = 15, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = ROW, BorderSizePixel = 0, Text = "Toque em ANALISAR para listar os objetos.",
+		Font = Enum.Font.Code, TextSize = 10, TextColor3 = TEXT, TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+	})
+	Round(ScanOutput, 7)
+	New("UIPadding", {Parent = ScanOutput, PaddingTop = UDim.new(0, 7), PaddingBottom = UDim.new(0, 7), PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7)})
 	local AssistKeyBtn = Btn(OptC, "TECLA ASSIST • " .. AssistKey.Name .. " (CLIQUE PARA ALTERAR)", 10)
 	local DiveKeyBtn = Btn(OptC, "TECLA MERGULHO • " .. DiveKey.Name .. " (CLIQUE PARA ALTERAR)", 11)
 	if IsMobile then
@@ -558,16 +566,41 @@ do
 		MarkerPath = MarkBox.Text
 		MarkerCache, MarkerAt = nil, 0
 	end))
-	Track(ScanBtn.Activated:Connect(function()
+	local function SafeFullName(Object)
+		local Ok, Result = pcall(function() return Object:GetFullName() end)
+		return Ok and Result or Object.Name
+	end
+
+	local function ScanWorkspace()
+		ScanBtn.Text = "ANALISANDO..."
+		local All = workspace:GetDescendants()
 		local Fx = workspace:FindFirstChild("Effects")
-		if not Fx then SeenText = "workspace.Effects não existe" return end
-		local Names = {}
-		for _, C in ipairs(Fx:GetChildren()) do
-			table.insert(Names, C.Name .. " (" .. C.ClassName .. ")")
-			if #Names >= 14 then break end
+		local FxCount = Fx and #Fx:GetDescendants() or 0
+		local Lines = {}
+		local MaxLines = 260
+		for _, Object in ipairs(All) do
+			local Line = SafeFullName(Object) .. "  [" .. Object.ClassName .. "]"
+			if Object:IsA("BasePart") then
+				local Pos = Object.Position
+				Line ..= string.format("  Pos(%.1f, %.1f, %.1f)", Pos.X, Pos.Y, Pos.Z)
+			elseif Object:IsA("Attachment") then
+				local Pos = Object.WorldPosition
+				Line ..= string.format("  Pos(%.1f, %.1f, %.1f)", Pos.X, Pos.Y, Pos.Z)
+			end
+			table.insert(Lines, Line)
+			if #Lines >= MaxLines then break end
 		end
-		SeenText = "Effects: " .. (#Names > 0 and table.concat(Names, ", ") or "vazio")
-	end))
+		table.sort(Lines)
+		local HeaderText = string.format("WORKSPACE: %d descendentes | EFFECTS: %s | Exibindo: %d%s\n\n", #All, Fx and (tostring(FxCount) .. " descendentes") or "não existe", #Lines, #All > #Lines and " (limite visual)" or "")
+		local Body = #Lines > 0 and table.concat(Lines, "\n") or "Workspace sem descendentes."
+		local FullText = HeaderText .. Body
+		-- Evita ultrapassar o limite prático de texto de um único TextLabel.
+		if #FullText > 18000 then FullText = string.sub(FullText, 1, 18000) .. "\n... texto reduzido; use o diagnóstico novamente após filtrar a área." end
+		ScanOutput.Text = FullText
+		SeenText = string.format("Workspace: %d objetos; Effects: %d", #All, FxCount)
+		ScanBtn.Text = "ATUALIZAR LISTAGEM DO WORKSPACE"
+	end
+	Track(ScanBtn.Activated:Connect(ScanWorkspace))
 
 	-- ---- Mergulho ----
 	-- O jogo usa um "rig" próprio: o corpo que mergulha pode não ser o Player.Character.
