@@ -11,32 +11,21 @@ local TweenService = game:GetService("TweenService")
 local Player = Players.LocalPlayer
 if not Player then return end
 
--- ===== Acesso: proprietário + amigos do proprietário =====
--- Username informado pelo proprietário. O ID é resolvido pelo Roblox em tempo de execução.
+-- Acesso: somente o dono e contas que sejam amigas dele.
+-- A consulta usa o UserId permanente resolvido pelo username do dono.
 local OWNER_USERNAME = "Pablox0172"
-local OwnerUserId
-local ResolveOK, ResolveResult = pcall(function()
-    return Players:GetUserIdFromNameAsync(OWNER_USERNAME)
+local OWNER_USER_ID = nil
+pcall(function()
+    OWNER_USER_ID = Players:GetUserIdFromNameAsync(OWNER_USERNAME)
 end)
-if ResolveOK then OwnerUserId = ResolveResult end
-
-if not OwnerUserId then
-    warn("LOVE HUB: não foi possível validar o proprietário. Acesso bloqueado por segurança.")
-    return
-end
-
-local IsAllowed = (Player.UserId == OwnerUserId)
-if not IsAllowed then
-    local FriendCheckOK, IsOwnerFriend = pcall(function()
-        return Player:IsFriendsWith(OwnerUserId)
+local Authorized = (Player.Name:lower() == OWNER_USERNAME:lower())
+if not Authorized and OWNER_USER_ID then
+    local Ok, IsFriend = pcall(function()
+        return Player:IsFriendsWith(OWNER_USER_ID)
     end)
-    IsAllowed = FriendCheckOK and IsOwnerFriend == true
+    Authorized = Ok and IsFriend == true
 end
-
-if not IsAllowed then
-    warn("LOVE HUB: acesso permitido somente a Pablox0172 e amigos dessa conta.")
-    return
-end
+if not Authorized then return end
 
 local PlayerGui = Player:WaitForChild("PlayerGui", 10)
 if not PlayerGui then return end
@@ -298,6 +287,8 @@ end
 -- ===== Páginas =====
 CreatePage("Ball")
 CreateTab("Ball", "BOLA ASSIST", 1)
+CreatePage("Diagnostic")
+CreateTab("Diagnostic", "DIAGNÓSTICO AIM", 2)
 
 -- ============ BOLA ASSIST (só no mergulho) ============
 do
@@ -394,20 +385,6 @@ do
 	Round(MarkBox, 8)
 	New("UIPadding", {Parent = MarkBox, PaddingLeft = UDim.new(0, 10)})
 	local ScanBtn = Btn(OptC, "LISTAR O QUE TEM EM workspace.Effects", 14)
-
-	-- Diagnóstico local do Aim Assist: nada é enviado automaticamente.
-	local DiagCard = Card(Page, "DIAGNÓSTICO DO AIM ASSIST", "Gera um relatório desta sessão para você copiar e enviar. O relatório é local e não coleta dados de outros jogadores.", 4)
-	local CopyDiagBtn = Btn(DiagCard, "GERAR E COPIAR DIAGNÓSTICO", 3)
-	local DiagOutput = New("TextBox", {
-		Parent = DiagCard, LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 92),
-		BackgroundColor3 = ROW, BorderSizePixel = 0, ClearTextOnFocus = false,
-		MultiLine = true, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
-		TextYAlignment = Enum.TextYAlignment.Top, TextEditable = false,
-		Text = "Toque em GERAR E COPIAR DIAGNÓSTICO.", TextColor3 = MUTED,
-		Font = Enum.Font.Code, TextSize = 10,
-	})
-	Round(DiagOutput, 8)
-	New("UIPadding", {Parent = DiagOutput, PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7)})
 	local AssistKeyBtn = Btn(OptC, "TECLA ASSIST • " .. AssistKey.Name .. " (CLIQUE PARA ALTERAR)", 10)
 	local DiveKeyBtn = Btn(OptC, "TECLA MERGULHO • " .. DiveKey.Name .. " (CLIQUE PARA ALTERAR)", 11)
 	if IsMobile then
@@ -713,91 +690,6 @@ do
 	local Status = "idle"
 	local MAX_ANGLE = math.rad(70)
 
-	local function VecText(V)
-		if typeof(V) ~= "Vector3" then return "indisponível" end
-		return string.format("%.1f, %.1f, %.1f", V.X, V.Y, V.Z)
-	end
-
-	local function MakeAimDiagnostic()
-		local Lines = {}
-		local function Add(K, V) table.insert(Lines, K .. ": " .. tostring(V)) end
-		local BallPart, BallPos = GetBallPart()
-		local Marker = FindMarker()
-		local MarkerPos = Marker and InstPos(Marker) or nil
-		local BodyRoot = GetBodyRoot()
-		local DiveRoot = Dive and Dive.Root or nil
-		local Mover = Dive and Dive.Mover or nil
-		local MoverVel = nil
-		if Mover and Mover.Parent then
-			pcall(function()
-				if Mover:IsA("BodyVelocity") then MoverVel = Mover.Velocity
-				elseif Mover:IsA("LinearVelocity") then MoverVel = Mover.VectorVelocity end
-			end)
-		end
-		local TargetPos
-		if BallPos and DiveRoot then
-			local Ok, Result = pcall(function() return GetTarget(DiveRoot.Position, BallPos, Dive.Speed or 60) end)
-			if Ok then TargetPos = Result end
-		end
-		local Distance = (BallPos and BodyRoot) and (BallPos - BodyRoot.Position).Magnitude or nil
-		local TargetDistance = (TargetPos and DiveRoot) and (TargetPos - DiveRoot.Position).Magnitude or nil
-		local Ping = "indisponível"
-		pcall(function()
-			local Stats = game:GetService("Stats")
-			local Item = Stats.Network.ServerStatsItem["Data Ping"]
-			if Item then Ping = Item:GetValueString() end
-		end)
-
-		Add("LOVE HUB DIAGNOSTIC", "1.0")
-		Add("Hora local do jogo", os.date("!%Y-%m-%d %H:%M:%S UTC"))
-		Add("Plataforma", IsMobile and "mobile/touch" or "PC/teclado")
-		Add("Assist ligado", State.Ball)
-		Add("Estado", Status)
-		Add("Ping", Ping)
-		Add("Bola configurada", BallName)
-		Add("Bola encontrada", BallPart and (BallPart:GetFullName() .. " [" .. BallPart.ClassName .. "]") or "não encontrada")
-		Add("Posição da bola", VecText(BallPos))
-		Add("Velocidade estimada da bola", VecText(BallVel))
-		Add("Distância jogador-corpo/bola", Distance and string.format("%.1f studs", Distance) or "indisponível")
-		Add("Marcador selecionado", Marker and (Marker:GetFullName() .. " [" .. Marker.ClassName .. "]") or MarkerName)
-		Add("Caminho manual do marcador", MarkerPath ~= "" and MarkerPath or "automático")
-		Add("Posição do marcador", VecText(MarkerPos))
-		Add("Alvo calculado", VecText(TargetPos))
-		Add("Distância corpo-alvo", TargetDistance and string.format("%.1f studs", TargetDistance) or "indisponível")
-		Add("Character root", BodyRoot and (BodyRoot:GetFullName() .. " | pos=" .. VecText(BodyRoot.Position) .. " | vel=" .. VecText(BodyRoot.AssemblyLinearVelocity)) or "não encontrado")
-		Add("Dive detectado", Dive ~= nil and Dive.Root ~= nil and Dive.Root.Parent ~= nil and (not Dive.Mover or Dive.Mover.Parent ~= nil))
-		Add("Dive root", DiveRoot and (DiveRoot:GetFullName() .. " | pos=" .. VecText(DiveRoot.Position) .. " | vel=" .. VecText(DiveRoot.AssemblyLinearVelocity)) or "não encontrado")
-		Add("Mover", Mover and (Mover:GetFullName() .. " [" .. Mover.ClassName .. "]") or "nenhum")
-		Add("Velocidade do mover", VecText(MoverVel))
-		Add("Velocidade de mergulho configurada", Dive and Dive.Speed or "indisponível")
-		Add("Modo de detecção", ModeText)
-		Add("Último impulso", SeenText)
-		Add("Hook", HookText)
-		Add("GachaScene", SceneText)
-		Add("Previsão ligada", Predict)
-		Add("Força selecionada", FORCE[ForceIndex][1] .. " (" .. FORCE[ForceIndex][2] .. ")")
-		Add("Suavidade selecionada", SMOOTH[SmoothIndex][1] .. " (" .. SMOOTH[SmoothIndex][2] .. ")")
-		Add("Alcance máximo", MaxDist)
-		Add("Limite de curva", math.floor(math.deg(MAX_ANGLE)) .. " graus")
-		Add("Observação", "Relatório da sessão local; não contém dados de outros jogadores nem é enviado automaticamente.")
-		return table.concat(Lines, "\n")
-	end
-
-	Track(CopyDiagBtn.Activated:Connect(function()
-		local Report = MakeAimDiagnostic()
-		DiagOutput.Text = Report
-		local Copied = false
-		if typeof(setclipboard) == "function" then
-			Copied = pcall(setclipboard, Report)
-		elseif typeof(toclipboard) == "function" then
-			Copied = pcall(toclipboard, Report)
-		end
-		CopyDiagBtn.Text = Copied and "COPIADO! COLE AQUI NA CONVERSA" or "RELATÓRIO GERADO • COPIE O TEXTO ABAIXO"
-		task.delay(3, function()
-			if CopyDiagBtn and CopyDiagBtn.Parent then CopyDiagBtn.Text = "GERAR E COPIAR DIAGNÓSTICO" end
-		end)
-	end))
-
 	local function Turn(Vec, Delta)
 		local H = Vector3.new(Vec.X, 0, Vec.Z)
 		local M = H.Magnitude
@@ -985,6 +877,108 @@ do
 		end
 		Diag.Text = "Último impulso visto: " .. SeenText .. "\n" .. HookText .. "\n" .. SceneText .. "\nModo: " .. ModeText .. "\nAlvo: " .. MarkerName
 	end))
+
+    -- ===== DIAGNÓSTICO DO AIM ASSIST =====
+    do
+        local DPage = Pages.Diagnostic
+        local DCard = Card(DPage, "DIAGNÓSTICO DO AIM ASSIST",
+            "Gera um relatório local para investigar a bola, a previsão de queda e o mergulho. O relatório só é copiado quando você toca no botão.", 1)
+        local CopyDiag = Btn(DCard, "GERAR E COPIAR DIAGNÓSTICO", 3)
+        local ReportBox = New("TextBox", {
+            Parent = DCard, LayoutOrder = 4, Size = UDim2.new(1, 0, 0, IsMobile and 150 or 190),
+            BackgroundColor3 = ROW, BorderSizePixel = 0, Text = "Nenhum relatório gerado.",
+            TextColor3 = TEXT, PlaceholderColor3 = MUTED, Font = Enum.Font.Code,
+            TextSize = IsMobile and 9 or 10, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Top, ClearTextOnFocus = false, MultiLine = true,
+        })
+        Round(ReportBox, 8)
+        New("UIPadding", {Parent = ReportBox, PaddingTop = UDim.new(0, 7), PaddingBottom = UDim.new(0, 7), PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7)})
+        local CopyStatus = Caption(DCard, "Pronto para gerar.", 5)
+
+        local function V3(V)
+            if typeof(V) ~= "Vector3" then return "indisponível" end
+            return string.format("%.2f, %.2f, %.2f", V.X, V.Y, V.Z)
+        end
+        local function MakeReport()
+            local BallPart, BallPosition = GetBallPart()
+            local Root = Dive and Dive.Root or GetBodyRoot()
+            local RootPosition = Root and Root.Position or nil
+            local TargetPosition = nil
+            if RootPosition and BallPosition then
+                local Ok, Result = pcall(function()
+                    return GetTarget(RootPosition, BallPosition, (Dive and Dive.Speed) or 60)
+                end)
+                if Ok then TargetPosition = Result end
+            end
+            local Marker = FindMarker()
+            local MarkerPosition = Marker and InstPos(Marker) or nil
+            local Mover = Dive and Dive.Mover or nil
+            local MoverVelocity = nil
+            if Mover then
+                pcall(function()
+                    MoverVelocity = Mover:IsA("BodyVelocity") and Mover.Velocity or Mover.VectorVelocity
+                end)
+            elseif Root then
+                MoverVelocity = Root.AssemblyLinearVelocity
+            end
+            local Camera = workspace.CurrentCamera
+            local Lines = {
+                "LOVE HUB - AIM DIAGNOSTIC",
+                "Hora local do relatório: " .. os.date("%Y-%m-%d %H:%M:%S"),
+                "Jogador: " .. Player.Name .. " | UserId: " .. tostring(Player.UserId),
+                "Jogo PlaceId: " .. tostring(game.PlaceId),
+                "--- CONFIGURAÇÃO ---",
+                "Aim Assist ligado: " .. tostring(State.Ball),
+                "Previsão ligada: " .. tostring(Predict),
+                "Força: " .. tostring(FORCE[ForceIndex][1]) .. " (" .. tostring(FORCE[ForceIndex][2]) .. ")",
+                "Suavidade câmera: " .. tostring(SMOOTH[SmoothIndex][1]) .. " (" .. tostring(SMOOTH[SmoothIndex][2]) .. ")",
+                "Alcance máximo: " .. tostring(MaxDist),
+                "Tecla mergulho configurada: " .. tostring(DiveKey.Name),
+                "--- BOLA ---",
+                "Nome esperado: " .. tostring(BallName),
+                "Objeto encontrado: " .. (BallPart and (BallPart:GetFullName() .. " [" .. BallPart.ClassName .. "]") or "não encontrado"),
+                "Posição bola: " .. V3(BallPosition),
+                "Velocidade estimada bola: " .. V3(BallVel),
+                "Última posição amostrada: " .. V3(LastBallPos),
+                "--- MARCADOR / ALVO ---",
+                "Caminho manual: " .. (MarkerPath ~= "" and MarkerPath or "automático"),
+                "Marcador selecionado: " .. tostring(MarkerName),
+                "Marcador caminho: " .. (Marker and Marker:GetFullName() or "nenhum"),
+                "Posição marcador: " .. V3(MarkerPosition),
+                "Alvo calculado: " .. V3(TargetPosition),
+                "--- MERGULHO ---",
+                "Estado: " .. tostring(Status),
+                "Modo de detecção: " .. tostring(ModeText),
+                "Último impulso: " .. tostring(SeenText),
+                "Hook divemovement: " .. tostring(HookText),
+                "Mover: " .. (Mover and (Mover.ClassName .. " em " .. Mover:GetFullName()) or "nenhum"),
+                "Velocidade do mover/corpo: " .. V3(MoverVelocity),
+                "Raiz do corpo: " .. (Root and (Root:GetFullName() .. " [" .. Root.ClassName .. "]") or "não encontrada"),
+                "Posição da raiz: " .. V3(RootPosition),
+                "Velocidade da raiz: " .. V3(Root and Root.AssemblyLinearVelocity or nil),
+                "--- AMBIENTE ---",
+                "Câmera: " .. (Camera and Camera.CameraType.Name or "indisponível"),
+                "CameraSubject: " .. (Camera and Camera.CameraSubject and Camera.CameraSubject:GetFullName() or "indisponível"),
+                "GachaScene: " .. tostring(SceneText),
+                "Ping disponível: " .. tostring((function() local ok, v = pcall(function() return Player:GetNetworkPing() end); return ok and v or "não disponível" end)()),
+                "Observação: relatório de leitura; não altera o movimento do personagem."
+            }
+            return table.concat(Lines, "\n")
+        end
+
+        Track(CopyDiag.Activated:Connect(function()
+            local Report = MakeReport()
+            ReportBox.Text = Report
+            local Copied = false
+            if typeof(setclipboard) == "function" then
+                Copied = pcall(setclipboard, Report)
+            elseif typeof(toclipboard) == "function" then
+                Copied = pcall(toclipboard, Report)
+            end
+            CopyStatus.Text = Copied and "Relatório gerado e copiado. Cole aqui na conversa." or "Relatório gerado. Cópia automática indisponível: toque no texto, selecione e copie."
+            CopyStatus.TextColor3 = Copied and GREEN or YELLOW
+        end))
+    end
 end
 
 SelectPage("Ball")
