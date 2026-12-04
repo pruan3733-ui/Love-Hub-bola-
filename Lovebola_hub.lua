@@ -426,6 +426,7 @@ do
 	end
 
 	local SeenText = "nenhum impulso visto ainda"
+	local ModeText = "-"
 
 	-- ---- Marcador de queda do jogo (o "ESP" que mostra onde a bola vai cair) ----
 	local MarkerPath = "" -- opcional: caminho do marcador, ex.: workspace.Effects.landing
@@ -568,6 +569,7 @@ do
 		if not Mine or not (I:IsA("BodyVelocity") or I:IsA("LinearVelocity")) then return end
 		if MoverInfo(I) == nil and not I:IsA("BodyVelocity") then return end
 		Dive = {Mover = I, Root = I.Parent, Speed = 60}
+		ModeText = "impulso do jogo (" .. I.ClassName .. ")"
 		I.Destroying:Connect(function()
 			if Dive and Dive.Mover == I then Dive = nil end
 		end)
@@ -601,12 +603,31 @@ do
 		if not State.Ball then Dive = nil Status = "off" return end
 		local Now = os.clock()
 
+		-- varredura: procura o impulso de mergulho já existente no corpo (o jogo pode criá-lo antes do hub ver a tecla)
+		if not Dive and Now - LastDiveKey <= KEY_WINDOW then
+			local R = GetBodyRoot()
+			if R then
+				local Holder = (R.Parent and R.Parent ~= workspace) and R.Parent or R
+				for _, I in ipairs(Holder:GetDescendants()) do
+					if (I:IsA("BodyVelocity") or I:IsA("LinearVelocity")) and MoverInfo(I) ~= nil then
+						local Mover = I
+						Dive = {Mover = Mover, Root = (Mover.Parent and Mover.Parent:IsA("BasePart")) and Mover.Parent or R, Speed = 60}
+						ModeText = "impulso do jogo (" .. Mover.ClassName .. " em " .. (Mover.Parent and Mover.Parent.Name or "?") .. ")"
+						Mover.Destroying:Connect(function()
+							if Dive and Dive.Mover == Mover then Dive = nil end
+						end)
+						break
+					end
+				end
+			end
+		end
+
 		-- plano B: sem impulso detectado, mas a velocidade subiu logo depois da tecla = mergulho
 		if not Dive and Now - LastDiveKey <= KEY_WINDOW then
 			local R = GetBodyRoot()
 			if R and Vector3.new(R.AssemblyLinearVelocity.X, 0, R.AssemblyLinearVelocity.Z).Magnitude >= 40 then
 				Dive = {Root = R, Speed = 60, Until = Now + 0.6}
-				SeenText = "sem impulso; usei a velocidade do corpo"
+				ModeText = "plano B (sem impulso, usei a velocidade do corpo)"
 			end
 		end
 
@@ -699,7 +720,7 @@ do
 			Info.Text = "● Ligado • aguardando mergulho (" .. DiveKey.Name .. ")"
 			Info.TextColor3 = GREEN
 		end
-		Diag.Text = "Último impulso visto: " .. SeenText .. "\nAlvo: " .. MarkerName
+		Diag.Text = "Último impulso visto: " .. SeenText .. "\nModo: " .. ModeText .. "\nAlvo: " .. MarkerName
 	end))
 end
 
